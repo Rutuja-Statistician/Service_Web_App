@@ -323,6 +323,14 @@ def func1(raw_file):
         # Clear existing data and write fresh
         detailData_worksheet.clear()
 
+        try:
+            alldata_worksheet = spreadsheet.worksheet("All_Data")
+        except gspread.WorksheetNotFound:
+            alldata_worksheet = spreadsheet.add_worksheet("All_Data", rows=5000, cols=30)
+                    
+        # Clear existing data and write fresh
+        alldata_worksheet.clear()
+
         data = pd.read_excel(raw_file)
         data.columns = data.columns.str.lower().str.replace(" ","_").str.replace(".", "_").str.strip()
         # To select the subset of the dataframe from the complete data
@@ -374,21 +382,9 @@ def func1(raw_file):
 
         merged_data = data.merge(status_data[["status","team", "number"]], left_on= "status_code", right_on="status", how= "left")
         
-        # Adding filter on teams, choosing customer xperience
-        merged_data = merged_data[merged_data["team"].str.lower().str.strip() == "customer xperience"]
+        # # Adding filter on teams, choosing customer xperience
+        # merged_data = merged_data[merged_data["team"].str.lower().str.strip() == "customer xperience"]
  
-
-        # def assign_category(row):
-        #     status = str(row["status"]).strip().lower()
-        #     num = row["number"]
-        #     if pd.isna(num): return ""
-        #     age = row["age_reg_days"] if status in ["open", "work_allocated"] else row["age_update_days"]
-        #     if pd.isna(age): return ""
-
-        #     if age > num: return "Red Call"
-        #     elif age == num: return "Encroaching1"
-        #     elif age == num - 1: return "Encroaching2"
-        #     return ""
 
         def assign_category(row):
             status = str(row["status"]).strip().lower()
@@ -433,6 +429,39 @@ def func1(raw_file):
         # merged_data["7+_calls"]  = ((merged_data["age_reg_days"] > 7)  & (merged_data["age_reg_days"] <= 14)).astype(int)
 
         # merged_data["14+_calls"] = (merged_data["age_reg_days"] > 14).astype(int)
+
+        # 2. Convert age_reg_days to numeric
+        merged_data["age_reg_days"] = pd.to_numeric(
+            merged_data["age_reg_days"], errors="coerce"
+        )
+                
+        # 3. Categorize calls
+        merged_data["call_category24+"] = ""
+                
+        merged_data.loc[
+            merged_data["age_reg_days"] > 24, "call_category24+"
+        ] = "Black Call"
+                
+        merged_data.loc[
+            merged_data["age_reg_days"] == 24, "call_category24+"
+        ] = "Encroaching"
+                
+        # To write data in google sheet
+        if merged_data is not None and not merged_data.empty:
+                    
+            # Convert DataFrame to list of lists
+            # data_to_write = [merged_data.columns.tolist()] + merged_data.astype(str).values.tolist()
+            data_to_write = [merged_data.columns.tolist()] + merged_data.fillna("").astype(str).values.tolist()
+            alldata_worksheet.update(data_to_write)
+                    
+            show_popup("Data stored in the database", type = "success")
+        else:
+            show_popup("No data found after filtering...!", type = "info")
+
+        merged_data = merged_data.drop(columns = ["call_category24+"])
+        # Adding filter on teams, choosing customer xperience
+        merged_data = merged_data[merged_data["team"].str.lower().str.strip() == "customer xperience"]
+
         # To write data in google sheet
         if merged_data is not None and not merged_data.empty:
             
@@ -645,6 +674,1078 @@ def circlewise_platter(merged_data):
     except Exception as e:
         print(f"Error in circlewise platter function: {e}")
         show_popup(f"Error in circlewise_platter is : {e}", type="error") 
+
+
+def circlewise_platter_24():
+    try:
+        spreadsheet = connect_gsheet()
+
+        alldata_ws = spreadsheet.worksheet("All_Data")
+        merged_data = alldata_ws.get_all_values()
+        
+        merged_data = pd.DataFrame(merged_data[1:], columns=merged_data[0])
+
+        # 1. Create a copy of data
+        data = merged_data.copy()
+
+        # # 2. Convert age_reg_days to numeric
+        # data["age_reg_days"] = pd.to_numeric(
+        #     data["age_reg_days"], errors="coerce"
+        # )
+
+        # # 3. Categorize calls
+        # data["call_category24+"] = ""
+
+        # data.loc[
+        #     data["age_reg_days"] > 24, "call_category24+"
+        # ] = "Black Call"
+
+        # data.loc[
+        #     data["age_reg_days"] == 24, "call_category24+"
+        # ] = "Encroaching"
+
+        # 4. Filter only Black Call and Encroaching
+        filtered_data = data[
+            data["call_category24+"].isin(["Black Call", "Encroaching"])
+        ].copy()
+
+        # 5. Circle-wise count
+        circlewise_data = (
+            filtered_data
+            .groupby(["circle", "call_category24+"])
+            .size()
+            .unstack(fill_value=0)
+            .reset_index()
+        )
+
+        # 6. Ensure both columns exist
+        for col in ["Black Call", "Encroaching"]:
+            if col not in circlewise_data.columns:
+                circlewise_data[col] = 0
+
+        # 7. Rename columns
+        circlewise_data = circlewise_data.rename(columns={
+            "Black Call": "black_call_count",
+            "Encroaching": "encroaching_count"
+        })
+
+        # 8. Calculate total
+        circlewise_data["Platter"] = (
+            circlewise_data["black_call_count"] +
+            circlewise_data["encroaching_count"]
+        )
+
+        # 9. Arrange and rename columns
+        circlewise_data = circlewise_data[
+            [
+                "circle",
+                "black_call_count",
+                "encroaching_count",
+                "Platter"
+            ]
+        ]
+
+        circlewise_data = circlewise_data.rename(columns={
+            "circle": "Circle",
+            "black_call_count": "Black Calls",
+            "encroaching_count": "Encroaching",
+            "Platter": "Platter"
+        })
+
+        # 10. Add Total Row at the bottom
+        total_row = pd.DataFrame([{
+            "Circle": "Total",
+            "Black Calls": circlewise_data["Black Calls"].sum(),
+            "Encroaching": circlewise_data["Encroaching"].sum(),
+            "Platter": circlewise_data["Platter"].sum()
+        }])
+
+        circlewise_data = pd.concat(
+            [circlewise_data, total_row],
+            ignore_index=True
+        )
+        sheet_name = "circlewise_24+platter"
+
+        try:
+            worksheet = spreadsheet.worksheet(sheet_name)
+        except Exception:
+            worksheet = spreadsheet.add_worksheet(
+                title=sheet_name,
+                rows=1000,
+                cols=10
+            )
+
+        # Clear previous data
+        worksheet.clear()
+
+        # Convert DataFrame to Google Sheets compatible values
+        upload_data = [
+            circlewise_data.columns.tolist()
+        ] + circlewise_data.fillna("").values.tolist()
+
+        worksheet.update(
+            values=upload_data,
+            range_name="A1"
+        )
+
+        print("Circlewise 24+ Platter updated successfully.")
+
+        return circlewise_data
+
+    except Exception as e:
+        print(f"Error in circlewise_platter_24 function: {e}")
+        return None
+
+def statuswise_platter_24():
+    try:
+        spreadsheet = connect_gsheet()
+        
+        alldata_ws  = spreadsheet.worksheet("All_Data")
+        merged_data = alldata_ws.get_all_values()
+                
+        merged_data = pd.DataFrame(merged_data[1:], columns=merged_data[0])
+        
+        # 1. Create a copy of data
+        data = merged_data.copy()
+        
+        # # 2. Convert age_reg_days to numeric
+        # data["age_reg_days"] = pd.to_numeric(
+        #     data["age_reg_days"], errors="coerce"
+        # )
+        
+        # # 3. Categorize calls
+        # data["call_category24+"] = ""
+        
+        # data.loc[
+        #     data["age_reg_days"] > 24, "call_category24+"
+        # ] = "Black Call"
+        
+        # data.loc[
+        #     data["age_reg_days"] == 24, "call_category24+"
+        # ] = "Encroaching"
+        
+        # 4. Filter only Black Call and Encroaching
+        filtered_data = data[
+            data["call_category24+"].isin(["Black Call", "Encroaching"])
+        ].copy()
+        
+        # 5. Circle-wise count
+        statuswise_data = (
+            filtered_data
+            .groupby(["status_code", "call_category24+"])
+            .size()
+            .unstack(fill_value=0)
+            .reset_index()
+        )
+        
+        # 6. Ensure both columns exist
+        for col in ["Black Call", "Encroaching"]:
+            if col not in statuswise_data.columns:
+                statuswise_data[col] = 0
+        
+        # 7. Rename columns
+        statuswise_data = statuswise_data.rename(columns={
+            "Black Call": "black_call_count",
+            "Encroaching": "encroaching_count"
+        })
+        
+        # 8. Calculate total
+        statuswise_data["Platter"] = (
+            statuswise_data["black_call_count"] +
+            statuswise_data["encroaching_count"]
+        )
+        
+        # 9. Arrange and rename columns
+        statuswise_data = statuswise_data[
+            [
+                "status_code",
+                "black_call_count",
+                "encroaching_count",
+                "Platter"
+            ]
+        ]
+        
+        statuswise_data = statuswise_data.rename(columns={
+            "status_code": "Status Code",
+            "black_call_count": "Black Calls",
+            "encroaching_count": "Encroaching",
+            "Platter": "Platter"
+        })
+        
+        # 10. Add Total Row at the bottom
+        total_row = pd.DataFrame([{
+            "Status Code": "Total",
+            "Black Calls": statuswise_data["Black Calls"].sum(),
+            "Encroaching": statuswise_data["Encroaching"].sum(),
+            "Platter": statuswise_data["Platter"].sum()
+        }])
+        
+        statuswise_data = pd.concat(
+            [statuswise_data, total_row],
+            ignore_index=True
+        )
+        sheet_name = "statuswise_24+platter"
+        
+        try:
+            worksheet = spreadsheet.worksheet(sheet_name)
+        except Exception:
+            worksheet = spreadsheet.add_worksheet(
+                title=sheet_name,
+                rows=1000,
+                cols=10
+            )
+        
+        # Clear previous data
+        worksheet.clear()
+        
+        # Convert DataFrame to Google Sheets compatible values
+        upload_data = [
+            statuswise_data.columns.tolist()
+        ] + statuswise_data.fillna("").values.tolist()
+        
+        worksheet.update(
+            values=upload_data,
+            range_name="A1"
+        )
+        
+        print("Statuswise 24+ Platter updated successfully.")
+        return statuswise_data
+    except Exception as e:
+        print(f"Error in statuswise_platter_24 function: {e}")
+
+
+
+
+
+def statuswise_redBlackCall_platter():
+    try:
+        spreadsheet = connect_gsheet()
+
+        # 1. Fetch All_Data
+        alldata_ws = spreadsheet.worksheet("All_Data")
+        merged_data = alldata_ws.get_all_values()
+
+        merged_data = pd.DataFrame(
+            merged_data[1:],
+            columns=merged_data[0]
+        )
+
+        data = merged_data.copy()
+
+        # 2. Clean and normalize columns
+        for col in [
+            "category",
+            "call_category24+",
+            "status_code",
+            "team",
+            "service_id"
+        ]:
+            data[col] = data[col].astype(str).str.strip()
+
+        # 3. Create Red Call and Black Call flags
+        data["Red Call Count"] = (
+            data["category"] == "Red Call"
+        ).astype(int)
+
+        data["Black Call Count"] = (
+            data["call_category24+"] == "Black Call"
+        ).astype(int)
+
+        # ==========================================
+        # TABLE 1: TEAMWISE + STATUSWISE SUMMARY
+        # ==========================================
+
+        # 4. Team-wise + Status-wise grouping
+        statuswise_data = (
+            data.groupby(
+                ["team", "status_code"],
+                dropna=False
+            )[["Red Call Count", "Black Call Count"]]
+            .sum()
+            .reset_index()
+        )
+
+        # 5. Calculate Total
+        statuswise_data["Total"] = (
+            statuswise_data["Red Call Count"] +
+            statuswise_data["Black Call Count"]
+        )
+
+        # 6. Rename columns
+        statuswise_data = statuswise_data.rename(columns={
+            "team": "Team",
+            "status_code": "Status"
+        })
+
+        # 7. Add Grand Total
+        total_row = pd.DataFrame([{
+            "Team": "Grand Total",
+            "Status": "",
+            "Red Call Count": statuswise_data["Red Call Count"].sum(),
+            "Black Call Count": statuswise_data["Black Call Count"].sum(),
+            "Total": statuswise_data["Total"].sum()
+        }])
+
+        statuswise_redblack_data = pd.concat(
+            [statuswise_data, total_row],
+            ignore_index=True
+        )
+
+        # ==========================================
+        # TABLE 2: TEAMWISE SUMMARY
+        # ==========================================
+
+        # 8. Filter Red Call or Black Call records
+        team_filtered_data = data[
+            (data["Red Call Count"] == 1) |
+            (data["Black Call Count"] == 1)
+        ].copy()
+
+        # 9. Team-wise grouping
+        teamwise_summary = (
+            team_filtered_data
+            .groupby("team", dropna=False)
+            .agg(
+                **{
+                    "Red Call Count": ("Red Call Count", "sum"),
+                    "Black Call Count": ("Black Call Count", "sum"),
+                    "Unique Call Count": ("service_id", "nunique")
+                }
+            )
+            .reset_index()
+        )
+
+        # 10. Calculate Total
+        teamwise_summary["Total"] = (
+            teamwise_summary["Red Call Count"] +
+            teamwise_summary["Black Call Count"]
+        )
+
+        # 11. Arrange and rename columns
+        teamwise_summary = teamwise_summary[
+            [
+                "team",
+                "Red Call Count",
+                "Black Call Count",
+                "Total",
+                "Unique Call Count"
+            ]
+        ].rename(columns={
+            "team": "Team"
+        })
+
+        # 12. Add Grand Total
+        team_total_row = pd.DataFrame([{
+            "Team": "Grand Total",
+            "Red Call Count": teamwise_summary["Red Call Count"].sum(),
+            "Black Call Count": teamwise_summary["Black Call Count"].sum(),
+            "Total": teamwise_summary["Total"].sum(),
+            "Unique Call Count": team_filtered_data[
+                "service_id"
+            ].replace("", pd.NA).nunique()
+        }])
+
+        teamwise_summary = pd.concat(
+            [teamwise_summary, team_total_row],
+            ignore_index=True
+        )
+
+        # ==========================================
+        # UPLOAD BOTH TABLES TO GOOGLE SHEET
+        # ==========================================
+
+        # 13. Create or access worksheet
+        sheet_name = "Statuswise_RedBlackCall_Platter"
+
+        try:
+            worksheet = spreadsheet.worksheet(sheet_name)
+        except Exception:
+            worksheet = spreadsheet.add_worksheet(
+                title=sheet_name,
+                rows=1000,
+                cols=10
+            )
+
+        # 14. Clear previous data
+        worksheet.clear()
+
+        # 15. Prepare first table
+        upload_data = [
+            ["TEAMWISE STATUSWISE RED & BLACK CALL SUMMARY"],
+            statuswise_redblack_data.columns.tolist()
+        ]
+
+        upload_data += (
+            statuswise_redblack_data.fillna("").values.tolist()
+        )
+
+        # 16. Add blank row and second table heading
+        upload_data += [
+            [],
+            ["TEAMWISE RED, BLACK & UNIQUE CALL SUMMARY"],
+            teamwise_summary.columns.tolist()
+        ]
+
+        # 17. Add second table data
+        upload_data += (
+            teamwise_summary.fillna("").values.tolist()
+        )
+
+        # 18. Upload to Google Sheet
+        worksheet.update(
+            values=upload_data,
+            range_name="A1"
+        )
+
+        print(
+            "Team-wise Status-wise and Team-wise Red/Black "
+            "Call summaries updated successfully."
+        )
+
+        return statuswise_redblack_data, teamwise_summary
+
+    except Exception as e:
+        print(
+            f"Error in statuswise_redBlackCall_platter function: {e}"
+        )
+        return None
+
+def circlewise_redBlackCall_platter():
+    try:
+        spreadsheet = connect_gsheet()
+
+        # 1. Fetch All_Data
+        alldata_ws = spreadsheet.worksheet("All_Data")
+        merged_data = alldata_ws.get_all_values()
+
+        merged_data = pd.DataFrame(
+            merged_data[1:],
+            columns=merged_data[0]
+        )
+
+        data = merged_data.copy()
+
+        # 2. Clean and normalize columns
+        for col in [
+            "category",
+            "call_category24+",
+            "circle",
+            "team",
+            "service_id"
+        ]:
+            data[col] = data[col].astype(str).str.strip()
+
+        # 3. Create Red Call and Black Call flags
+        data["Red Call Count"] = (
+            data["category"] == "Red Call"
+        ).astype(int)
+
+        data["Black Call Count"] = (
+            data["call_category24+"] == "Black Call"
+        ).astype(int)
+
+        # ==========================================
+        # TABLE 1: TEAMWISE + STATUSWISE SUMMARY
+        # ==========================================
+
+        # 4. Team-wise + Status-wise grouping
+        circlewise_data = (
+            data.groupby(
+                ["team", "circle"],
+                dropna=False
+            )[["Red Call Count", "Black Call Count"]]
+            .sum()
+            .reset_index()
+        )
+
+        # 5. Calculate Total
+        circlewise_data["Total"] = (
+            circlewise_data["Red Call Count"] +
+            circlewise_data["Black Call Count"]
+        )
+
+        # 6. Rename columns
+        circlewise_data = circlewise_data.rename(columns={
+            "team": "Team",
+            "circle": "Circle"
+        })
+
+        # 7. Add Grand Total
+        total_row = pd.DataFrame([{
+            "Team": "Grand Total",
+            "Circle": "",
+            "Red Call Count": circlewise_data["Red Call Count"].sum(),
+            "Black Call Count": circlewise_data["Black Call Count"].sum(),
+            "Total": circlewise_data["Total"].sum()
+        }])
+
+        circlewise_redblack_data = pd.concat(
+            [circlewise_data, total_row],
+            ignore_index=True
+        )
+
+        # ==========================================
+        # TABLE 2: TEAMWISE SUMMARY
+        # ==========================================
+
+        # 8. Filter Red Call or Black Call records
+        team_filtered_data = data[
+            (data["Red Call Count"] == 1) |
+            (data["Black Call Count"] == 1)
+        ].copy()
+
+        # 9. Team-wise grouping
+        teamwise_summary = (
+            team_filtered_data
+            .groupby("team", dropna=False)
+            .agg(
+                **{
+                    "Red Call Count": ("Red Call Count", "sum"),
+                    "Black Call Count": ("Black Call Count", "sum"),
+                    "Unique Call Count": ("service_id", "nunique")
+                }
+            )
+            .reset_index()
+        )
+
+        # 10. Calculate Total
+        teamwise_summary["Total"] = (
+            teamwise_summary["Red Call Count"] +
+            teamwise_summary["Black Call Count"]
+        )
+
+        # 11. Arrange and rename columns
+        teamwise_summary = teamwise_summary[
+            [
+                "team",
+                "Red Call Count",
+                "Black Call Count",
+                "Total",
+                "Unique Call Count"
+            ]
+        ].rename(columns={
+            "team": "Team"
+        })
+
+        # 12. Add Grand Total
+        team_total_row = pd.DataFrame([{
+            "Team": "Grand Total",
+            "Red Call Count": teamwise_summary["Red Call Count"].sum(),
+            "Black Call Count": teamwise_summary["Black Call Count"].sum(),
+            "Total": teamwise_summary["Total"].sum(),
+            "Unique Call Count": team_filtered_data[
+                "service_id"
+            ].replace("", pd.NA).nunique()
+        }])
+
+        teamwise_summary = pd.concat(
+            [teamwise_summary, team_total_row],
+            ignore_index=True
+        )
+
+        # ==========================================
+        # UPLOAD BOTH TABLES TO GOOGLE SHEET
+        # ==========================================
+
+        # 13. Create or access worksheet
+        sheet_name = "Circlewise_RedBlackCall_Platter"
+
+        try:
+            worksheet = spreadsheet.worksheet(sheet_name)
+        except Exception:
+            worksheet = spreadsheet.add_worksheet(
+                title=sheet_name,
+                rows=1000,
+                cols=10
+            )
+
+        # 14. Clear previous data
+        worksheet.clear()
+
+        # 15. Prepare first table
+        upload_data = [
+            ["TEAMWISE CIRCLEWISE RED & BLACK CALL SUMMARY"],
+            circlewise_redblack_data.columns.tolist()
+        ]
+
+        upload_data += (
+            circlewise_redblack_data.fillna("").values.tolist()
+        )
+
+        # 16. Add blank row and second table heading
+        upload_data += [
+            [],
+            ["TEAMWISE RED, BLACK & UNIQUE CALL SUMMARY"],
+            teamwise_summary.columns.tolist()
+        ]
+
+        # 17. Add second table data
+        upload_data += (
+            teamwise_summary.fillna("").values.tolist()
+        )
+
+        # 18. Upload to Google Sheet
+        worksheet.update(
+            values=upload_data,
+            range_name="A1"
+        )
+
+        print(
+            "Team-wise Circle-wise and Team-wise Red/Black "
+            "Call summaries updated successfully."
+        )
+
+        return circlewise_redblack_data, teamwise_summary
+
+    except Exception as e:
+        print(
+            f"Error in circlewise_redBlackCall_platter function: {e}"
+        )
+
+
+
+def format_redBlackCall_excel_sheet(workbook, worksheet, df, title_text):
+    try:
+        # --------------------------------------------------
+        # Colors
+        # --------------------------------------------------
+
+        yellow = "#F3E308"
+        red = "#C00000"
+        black = "#000000"
+        dark_blue = "#1F4073"
+        white = "#FFFFFF"
+
+        team_colors = ["#E4DFEC", "#EEC3E8"]
+        circle_color = "#FCE4D6"
+        status_color = "#FCE4D6"
+        total_color = "#BCEDAA"
+        unique_color = "#DDEBF7"
+
+        # --------------------------------------------------
+        # Format properties
+        # --------------------------------------------------
+
+        base_border = 1
+        thick_top_border = 2
+
+        def create_format(properties, thick_top=False):
+            props = properties.copy()
+            props["border"] = base_border
+
+            if thick_top:
+                props["top"] = thick_top_border
+
+            return workbook.add_format(props)
+
+        formats = {
+            "general": {
+                "font_name": "Arial",
+                "font_size": 10,
+                "valign": "vcenter"
+            },
+
+            "title": {
+                "bold": True,
+                "font_name": "Arial",
+                "font_size": 12,
+                "font_color": black,
+                "bg_color": yellow,
+                "align": "center",
+                "valign": "vcenter"
+            },
+
+            "header": {
+                "bold": True,
+                "font_name": "Arial",
+                "font_color": black,
+                "bg_color": yellow,
+                "align": "center",
+                "valign": "vcenter",
+                "text_wrap": True
+            },
+
+            "red": {
+                "bold": True,
+                "font_name": "Arial",
+                "font_color": white,
+                "bg_color": red,
+                "align": "center",
+                "valign": "vcenter"
+            },
+
+            "black": {
+                "bold": True,
+                "font_name": "Arial",
+                "font_color": white,
+                "bg_color": black,
+                "align": "center",
+                "valign": "vcenter"
+            },
+
+            "team_1": {
+                "font_name": "Arial",
+                "font_size": 10,
+                "bg_color": team_colors[0],
+                "align": "center",
+                "valign": "vcenter",
+                "bold" : True 
+            },
+
+            "team_2": {
+                "font_name": "Arial",
+                "font_size": 10,
+                "bg_color": team_colors[1],
+                "align": "center",
+                "valign": "vcenter",
+                "bold" : True
+            },
+
+            "circle": {
+                "font_name": "Arial",
+                "font_size": 10,
+                "bg_color": circle_color,
+                "align": "center",
+                "valign": "vcenter"
+            },
+
+            "status": {
+                "font_name": "Arial",
+                "font_size": 10,
+                "bg_color": status_color,
+                "align": "center",
+                "valign": "vcenter"
+            },
+
+            "total_column": {
+                "font_name": "Arial",
+                "font_size": 10,
+                "bg_color": total_color,
+                "align": "center",
+                "valign": "vcenter"
+            },
+
+            "unique": {
+                "font_name": "Arial",
+                "font_size": 10,
+                "bg_color": unique_color,
+                "align": "center",
+                "valign": "vcenter"
+            },
+
+            "total_row": {
+                "bold": True,
+                "font_name": "Arial",
+                "font_color": white,
+                "bg_color": dark_blue,
+                "align": "center",
+                "valign": "vcenter"
+            },
+
+            "center": {
+                "font_name": "Arial",
+                "font_size": 10,
+                "align": "center",
+                "valign": "vcenter"
+            }
+        }
+
+        # Create formats with and without thick top borders
+        fmt = {}
+
+        for name, properties in formats.items():
+            fmt[name] = create_format(properties)
+            fmt[name + "_top"] = create_format(
+                properties,
+                thick_top=True
+            )
+
+        # --------------------------------------------------
+        # Identify tables dynamically
+        # --------------------------------------------------
+
+        table_positions = []
+
+        for i, row in enumerate(df.values.tolist()):
+
+            non_empty_values = [
+                str(v).strip()
+                for v in row
+                if str(v).strip()
+            ]
+
+            # Title row: only one non-empty cell
+            if len(non_empty_values) != 1:
+                continue
+
+            if i + 1 >= len(df):
+                continue
+
+            headers = df.iloc[i + 1].tolist()
+
+            end_col = len(headers)
+
+            while (
+                end_col > 0
+                and not str(headers[end_col - 1]).strip()
+            ):
+                end_col -= 1
+
+            if end_col == 0:
+                continue
+
+            # Find table end
+            table_end = i + 2
+
+            while table_end < len(df):
+
+                current_row = df.iloc[table_end].tolist()
+
+                if not any(str(v).strip() for v in current_row):
+                    break
+
+                non_empty = [
+                    str(v).strip()
+                    for v in current_row
+                    if str(v).strip()
+                ]
+
+                if len(non_empty) == 1:
+                    break
+
+                table_end += 1
+
+            table_positions.append({
+                "title_row": i,
+                "header_row": i + 1,
+                "data_start": i + 2,
+                "table_end": table_end,
+                "end_col": end_col
+            })
+
+        # --------------------------------------------------
+        # Export tables
+        # --------------------------------------------------
+
+        output_row = 0
+
+        for table in table_positions:
+
+            title_row = table["title_row"]
+            header_row = table["header_row"]
+            data_start = table["data_start"]
+            table_end = table["table_end"]
+            end_col = table["end_col"]
+
+            title_value = next(
+                (
+                    str(v).strip()
+                    for v in df.iloc[title_row].tolist()
+                    if str(v).strip()
+                ),
+                title_text
+            )
+
+            # Table title
+            worksheet.merge_range(
+                output_row,
+                0,
+                output_row,
+                end_col - 1,
+                title_value,
+                fmt["title"]
+            )
+
+            # --------------------------------------------------
+            # Identify important column indexes
+            # --------------------------------------------------
+
+            current_header = df.iloc[header_row].tolist()
+
+            team_col = None
+            circle_col = None
+            status_col = None
+
+            for col_num in range(end_col):
+
+                header_text = str(
+                    current_header[col_num]
+                ).strip().lower()
+
+                if team_col is None and "team" in header_text:
+                    team_col = col_num
+
+                if circle_col is None and "circle" in header_text:
+                    circle_col = col_num
+
+                if status_col is None and "status" in header_text:
+                    status_col = col_num
+
+            # --------------------------------------------------
+            # Column headings - All Yellow
+            # --------------------------------------------------
+
+            for col_num in range(end_col):
+
+                worksheet.write(
+                    output_row + 1,
+                    col_num,
+                    current_header[col_num],
+                    fmt["header"]
+                )
+
+            # --------------------------------------------------
+            # Data rows
+            # --------------------------------------------------
+
+            previous_team = None
+            team_group = -1
+
+            for r in range(data_start, table_end):
+
+                current_row = df.iloc[r].tolist()
+
+                excel_row = output_row + 2 + (r - data_start)
+
+                # Get current team
+                current_team = ""
+
+                if team_col is not None:
+                    current_team = str(
+                        current_row[team_col]
+                    ).strip()
+
+                # Detect team changes
+                team_changed = False
+
+                if current_team:
+
+                    if previous_team is None:
+                        team_group = 0
+
+                    elif current_team.casefold() != previous_team.casefold():
+                        team_group += 1
+                        team_changed = True
+
+                    previous_team = current_team
+
+                # Total / Grand Total row
+                first_value = (
+                    str(current_row[0]).strip().lower()
+                    if current_row else ""
+                )
+
+                is_total_row = first_value in [
+                    "total",
+                    "grand total"
+                ]
+
+                for col_num in range(end_col):
+
+                    value = current_row[col_num]
+
+                    if pd.isna(value):
+                        value = ""
+
+                    header_text = str(
+                        current_header[col_num]
+                    ).strip().lower()
+
+                    # Total row takes priority
+                    if is_total_row:
+                        selected_format = "total_row"
+
+                    # Red Call column
+                    elif "red call" in header_text:
+                        selected_format = "red"
+
+                    # Black Call column
+                    elif "black call" in header_text:
+                        selected_format = "black"
+
+                    # Unique Call Count
+                    elif "unique call count" in header_text:
+                        selected_format = "unique"
+
+                    # Total column
+                    elif "total" in header_text:
+                        selected_format = "total_column"
+
+                    # Team column
+                    elif col_num == team_col:
+                        selected_format = (
+                            "team_1"
+                            if team_group % 2 == 0
+                            else "team_2"
+                        )
+
+                    # Circle column
+                    elif col_num == circle_col:
+                        selected_format = "circle"
+
+                    # Status column
+                    elif col_num == status_col:
+                        selected_format = "status"
+
+                    # First column
+                    elif col_num == 0:
+                        selected_format = "general"
+
+                    else:
+                        selected_format = "center"
+
+                    # Add thick top border when team changes
+                    if team_changed:
+                        selected_format += "_top"
+
+                    worksheet.write(
+                        excel_row,
+                        col_num,
+                        value,
+                        fmt[selected_format]
+                    )
+
+            # --------------------------------------------------
+            # Dynamic column widths
+            # --------------------------------------------------
+
+            for col_num in range(end_col):
+
+                col_values = [
+                    str(df.iloc[r, col_num])
+                    if pd.notna(df.iloc[r, col_num])
+                    else ""
+                    for r in range(title_row, table_end)
+                ]
+
+                max_length = max(
+                    [len(v) for v in col_values] + [10]
+                )
+
+                width = min(
+                    max(max_length + 3, 12),
+                    35
+                )
+
+                worksheet.set_column(
+                    col_num,
+                    col_num,
+                    width,
+                    fmt["general"]
+                )
+
+            # Two blank rows between tables
+            output_row += (
+                2 + (table_end - data_start) + 2
+            )
+
+        print(f"Excel formatting applied: {title_text}")
+
+    except Exception as e:
+        print(
+            f"Error formatting Excel sheet {title_text}: {e}"
+        )
+
 
 # def tracker(df):
 #     try:
@@ -1624,6 +2725,7 @@ def apply_formatting(workbook, worksheet, summary, title_text):
         fmt_green      = workbook.add_format({'bg_color': "#8BF58B", 'border': 1, 'align': 'center', 'bold': True})
         fmt_white      = workbook.add_format({'border': 1, 'align': 'center', 'bold': True})
         fmt_total      = workbook.add_format({'bold': True, 'bg_color': '#1F4E79', 'font_color': '#FFFFFF', 'border': 1, 'align': 'center'})
+        fmt_black      = workbook.add_format({'bold': True, 'bg_color':"#5C5959",'border':1, 'align': 'center', 'font_color': '#FFFFFF'})
 
         # 2. Write Dynamic Main Title Block
         report_date = datetime.now().strftime("%d-%b-%Y")
@@ -1657,6 +2759,8 @@ def apply_formatting(workbook, worksheet, summary, title_text):
                         fmt = fmt_orange
                     elif "platter" in col_name:
                         fmt = fmt_green
+                    elif "black calls" in col_name:
+                        fmt = fmt_black
                     else:
                         fmt = fmt_white  # Default formatting fallback (e.g., for the 'circle' column)
                         
@@ -1756,6 +2860,7 @@ def apply_tracker_excel_formatting(workbook, worksheet, df, title_text):
         print(f"Error in apply_tracker_excel_formatting: {e}")
         show_popup(f"Error in tracker Excel formatting: {e}", type="error")
 
+
 def fetch_and_format_report():
     try:
         spreadsheet = connect_gsheet()
@@ -1772,6 +2877,8 @@ def fetch_and_format_report():
             {"sheet": "WORK_ALLOCATED","title": "WORK_ALLOCATED Calls On The Platter And Targets"},
             {"sheet": "Dealer Platter",            "title": "Dealer Circlewise Platter And Targets"},
             {"sheet": "Circle_Agewise_Report",            "title": "Circle Agewise Platter"},
+            {"sheet": "circlewise_24+platter",            "title": "Circlewise Red-Black Call Platter"},
+            {"sheet": "statuswise_24+platter",            "title": "Statuswise Red-Black Call Platter"},
         ]
 
         with pd.ExcelWriter(output, engine="xlsxwriter") as writer:
@@ -1812,6 +2919,61 @@ def fetch_and_format_report():
 
                 except gspread.WorksheetNotFound:
                     print(f"⚠️ Sheet not found, skipping: {sheet_name}")
+                    continue
+
+
+            # --------------------------------------------------
+            # 3. Red-Black Call sheets (Excel-only formatting)
+            # --------------------------------------------------
+
+            redblack_configs = [
+                {
+                    "sheet": "Circlewise_RedBlackCall_Platter",
+                    "title": "Circlewise Red-Black Call Platter"
+                },
+                {
+                    "sheet": "Statuswise_RedBlackCall_Platter",
+                    "title": "Teamwise Statuswise Red-Black Call Platter"
+                }
+            ]
+
+            for config in redblack_configs:
+
+                sheet_name = config["sheet"]
+                title_text = config["title"]
+
+                try:
+                    ws = spreadsheet.worksheet(sheet_name)
+                    raw_data = ws.get_all_values()
+
+                    if not raw_data:
+                        print(f"No data found in sheet: {sheet_name}")
+                        continue
+
+                    # Preserve original layout, including blank rows
+                    df = pd.DataFrame(raw_data)
+
+                    # Export without adding or changing headers
+                    df.to_excel(
+                        writer,
+                        sheet_name=sheet_name,
+                        index=False,
+                        header=False,
+                        startrow=0
+                    )
+
+                    # Apply formatting only to Excel
+                    format_redBlackCall_excel_sheet(
+                        writer.book,
+                        writer.sheets[sheet_name],
+                        df,
+                        title_text
+                    )
+
+                    print(f"Red-Black Call sheet written: {sheet_name}")
+
+                except gspread.WorksheetNotFound:
+                    print(f"Sheet not found, skipping: {sheet_name}")
                     continue
 
             # --- Tracker sheet (special formatting) ---
@@ -1957,7 +3119,8 @@ def send_email(sender_email, app_password, recipient_email, cc_emails, file_byte
             server.quit()
         except:
             pass
-            
+
+
 
 
 
@@ -3388,49 +4551,189 @@ def send_email(sender_email, app_password, recipient_email, cc_emails, file_byte
 #         print(f"Error in dealerwise_platter function : {e}")
 #         show_popup(f"Error in dealerwise_platter report function : {e}", type = "error")
 
-# # def apply_formatting(workbook, worksheet, summary, title_text):
-# #     try:
-# #         fmt_header     = workbook.add_format({'bold': True, 'bg_color': '#FFFF00', 'border': 1, 'align': 'center'})
-# #         fmt_main_title = workbook.add_format({'bold': True, 'bg_color': '#FFFF00', 'border': 1, 'align': 'center', 'font_size': 14})
-# #         fmt_red        = workbook.add_format({'bold': True, 'bg_color': "#FF0000", 'border': 1, 'align': 'center'})
-# #         fmt_orange     = workbook.add_format({'bg_color': "#FFBF00", 'border': 1, 'align': 'center', 'bold': True})
-# #         fmt_green      = workbook.add_format({'bg_color': "#8BF58B", 'border': 1, 'align': 'center', 'bold': True})
-# #         fmt_white      = workbook.add_format({'border': 1, 'align': 'center', 'bold': True})
-
-# #         # Single format for entire Total row
-# #         fmt_total = workbook.add_format({'bold': True, 'bg_color': '#1F4E79', 'font_color': '#FFFFFF', 'border': 1, 'align': 'center'})
-
-# #         # 1. Write Main Title
-# #         report_date = datetime.now().strftime("%d-%b-%Y")
-# #         worksheet.merge_range('A1:H1', f"{title_text} --- {report_date}", fmt_main_title)
-# #         # can we set it dynamically as data contains columns
-# #         total_row_idx = len(summary) - 1
 
 
-# #         for row_num in range(2, len(summary) + 2):
-# #             df_row_idx = row_num - 2
+# def companynamewise_platter(merged_data):
+#     try:
+#         spreadsheet = connect_gsheet()
 
-# #             status_value = str(summary.iloc[df_row_idx, 0]).upper()
-# #             is_total = "TOTAL" in status_value   # ✅ key change
+#         # 1. Separate non-TBR and TBR records
+#         merged_data1 = merged_data[
+#             merged_data["status_code"] != "TO_BE_REJECTED"
+#         ].copy()
 
-# #             for col_num in range(8):
-# #                 value = summary.iloc[df_row_idx, col_num]
+#         tbr_data = merged_data[
+#             merged_data["status_code"] == "TO_BE_REJECTED"
+#         ].copy()
 
-# #                 if is_total:
-# #                     worksheet.write(row_num, col_num, value, fmt_total)
-# #                 else:
-# #                     fmt = [fmt_white, fmt_red, fmt_orange, fmt_green, fmt_orange, fmt_green, fmt_orange, fmt_green][col_num]
-# #                     worksheet.write(row_num, col_num, value, fmt)
-                    
-# #         # 3. Write Column Headers
-# #         for col_num, value in enumerate(summary.columns.values):
-# #             worksheet.write(1, col_num, value, fmt_header)
+#         # 2. Group non-TBR records by company and circle
+#         summary = (
+#             merged_data1.groupby(
+#                 ["company_name", "circle"],
+#                 dropna=False
+#             )
+#             .agg({
+#                 "red_call_flag": "sum",
+#                 "enc1_flag": "sum",
+#                 "enc2_flag": "sum",
+#                 "enc3_flag": "sum"
+#             })
+#             .reset_index()
+#         )
 
-# #         worksheet.set_column('A:F', 18)
+#         # 3. Rename columns
+#         summary = summary.rename(columns={
+#             "company_name": "ASP",
+#             "circle": "Circle",
+#             "red_call_flag": "Red Call",
+#             "enc1_flag": "Encroaching1",
+#             "enc2_flag": "Encroaching2",
+#             "enc3_flag": "Encroaching3"
+#         })
 
-# #     except Exception as e:
-# #         print(f"Error in Formatting {worksheet} is : {e}")
-# #         show_popup(f"Error in Formatting {worksheet} is : {e}", type="error")
+#         # 4. Calculate platter values
+#         summary["Platter1"] = (
+#             summary["Red Call"] + summary["Encroaching1"]
+#         )
+
+#         summary["Platter2"] = (
+#             summary["Platter1"] + summary["Encroaching2"]
+#         )
+
+#         summary["Platter3"] = (
+#             summary["Platter2"] + summary["Encroaching3"]
+#         )
+
+#         # 5. Define output column order
+#         col_order = [
+#             "ASP",
+#             "Circle",
+#             "Red Call",
+#             "Encroaching1",
+#             "Platter1",
+#             "Encroaching2",
+#             "Platter2",
+#             "Encroaching3",
+#             "Platter3"
+#         ]
+
+#         summary = summary[col_order]
+
+#         # 6. Sort detailed rows by Red Call descending
+#         summary = summary.sort_values(
+#             "Red Call",
+#             ascending=False
+#         ).reset_index(drop=True)
+
+#         # 7. Helper function to generate total rows
+#         def create_total_row(data, asp_label):
+#             numeric_cols = [
+#                 "red_call_flag",
+#                 "enc1_flag",
+#                 "enc2_flag",
+#                 "enc3_flag"
+#             ]
+
+#             totals = data[numeric_cols].sum()
+
+#             row = pd.DataFrame([{
+#                 "ASP": asp_label,
+#                 "Circle": "",
+#                 "Red Call": totals["red_call_flag"],
+#                 "Encroaching1": totals["enc1_flag"],
+#                 "Encroaching2": totals["enc2_flag"],
+#                 "Encroaching3": totals["enc3_flag"]
+#             }])
+
+#             row["Platter1"] = (
+#                 row["Red Call"] + row["Encroaching1"]
+#             )
+
+#             row["Platter2"] = (
+#                 row["Platter1"] + row["Encroaching2"]
+#             )
+
+#             row["Platter3"] = (
+#                 row["Platter2"] + row["Encroaching3"]
+#             )
+
+#             return row[col_order]
+
+#         # 8. Total excluding TBR
+#         total_excl_row = create_total_row(
+#             merged_data1,
+#             "Total (Excl TBR)"
+#         )
+
+#         # 9. TBR total
+#         if not tbr_data.empty:
+#             tbr_row = create_total_row(
+#                 tbr_data,
+#                 "TO_BE_REJECTED"
+#             )
+#         else:
+#             tbr_row = pd.DataFrame(columns=col_order)
+
+#         # 10. Grand total including TBR
+#         grand_total_row = create_total_row(
+#             merged_data,
+#             "Grand Total"
+#         )
+
+#         # 11. Combine all rows
+#         summary = pd.concat(
+#             [
+#                 summary,
+#                 total_excl_row,
+#                 tbr_row,
+#                 grand_total_row
+#             ],
+#             ignore_index=True
+#         )
+
+#         # 12. Get or create worksheet
+#         worksheet_name = "ASP Platter"
+
+#         try:
+#             worksheet = spreadsheet.worksheet(worksheet_name)
+
+#         except gspread.WorksheetNotFound:
+#             worksheet = spreadsheet.add_worksheet(
+#                 title=worksheet_name,
+#                 rows=5000,
+#                 cols=30
+#             )
+
+#         # 13. Clear previous report
+#         worksheet.clear()
+
+#         # 14. Prepare data for Google Sheets
+#         data_to_write = (
+#             [summary.columns.tolist()]
+#             + summary.astype(str).values.tolist()
+#         )
+
+#         # 15. Upload report
+#         worksheet.update(
+#             values=data_to_write,
+#             range_name="A1",
+#             value_input_option="RAW"
+#         )
+
+#         show_popup(
+#             "Companynamewise platter report created successfully!",
+#             type="success"
+#         )
+
+#     except Exception as e:
+#         print(
+#             f"Error in companynamewise platter function: {e}"
+#         )
+
+#         show_popup(
+#             f"Error creating companynamewise platter report: {e}",
+#             type="error"
+#         )
 
 
 # def apply_formatting(workbook, worksheet, summary, title_text):
@@ -3587,6 +4890,7 @@ def send_email(sender_email, app_password, recipient_email, cc_emails, file_byte
 #         # Regular sheets with standard formatting
 #         sheet_configs = [
 #             {"sheet": "Daily Circlewise Platter", "title": "All Circlewise Platter And Targets"},
+#             {"sheet" : "ASP Platter", "title": "ASP wise Platter Report"},
 #             {"sheet": "Statuswise Platter",        "title": "Statuswise Platter And Targets"},
 #             {"sheet": "RAN_C_DWC",              "title": "RAN_C_DWC"},
 #             {"sheet": "PDNA",                      "title": "PDNA"},
@@ -3611,9 +4915,21 @@ def send_email(sender_email, app_password, recipient_email, cc_emails, file_byte
 #                         continue
 
 #                     df = pd.DataFrame(raw_data[1:], columns=raw_data[0])
-
+#                     print("Columns in dataframe are:", df.columns)
 #                     # Convert numeric columns
-#                     for col in df.columns[1:]:
+
+#                     red_call_cols = [
+#                         i for i, col in enumerate(df.columns)
+#                         if "red call" in str(col).lower()
+#                     ]
+
+#                     if red_call_cols:
+#                         red_call_col = red_call_cols[0]
+#                         print("Red Call column index:", red_call_col)
+#                     else:
+#                         print("No column containing 'Red Call' found.")
+
+#                     for col in df.columns[red_call_col:]:
 #                         df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0).astype(int)
 
 #                     df.to_excel(writer, sheet_name=sheet_name, index=False, startrow=1)
@@ -3712,6 +5028,7 @@ def send_email(sender_email, app_password, recipient_email, cc_emails, file_byte
 #         show_popup(f"Error generating report: {e}", type="error")
 #         return None
 
+
 # def send_email(sender_email, app_password, recipient_email, cc_emails, file_bytes):
 #     IST = pytz.timezone('Asia/Kolkata')
 #     msg = MIMEMultipart()
@@ -3766,3 +5083,4 @@ def send_email(sender_email, app_password, recipient_email, cc_emails, file_byte
 #             server.quit()
 #         except:
 #             pass
+            
