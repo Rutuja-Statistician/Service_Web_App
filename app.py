@@ -2,7 +2,6 @@ import streamlit as st
 import pandas as pd
 import io
 import pytz
-
 from datetime import datetime
 
 from main import (
@@ -10,13 +9,13 @@ from main import (
     circlewise_platter,
     companynamewise_platter,
     statuswise_platter,
-    rancdwc_status_platter,
+    # rancdwc_status_platter,
     pdna_status_platter,
     # ran_cn_due_status_platter,
-    dealerwise_platter,          
+    # dealerwise_platter,          
     fetch_and_format_report,
     send_email,
-    work_allocated_status_platter,
+    # work_allocated_status_platter,
     callAgewise_platter,
     upload_norms_data,
     circlewise_platter_24,
@@ -47,11 +46,11 @@ if page == "upload":
                         circlewise_platter(final_df)
                         companynamewise_platter(final_df)
                         statuswise_platter(final_df)
-                        rancdwc_status_platter(final_df)
+                        # rancdwc_status_platter(final_df)
                         pdna_status_platter(final_df)
                         # ran_cn_due_status_platter(final_df)
-                        work_allocated_status_platter(final_df)
-                        dealerwise_platter(final_df)
+                        # work_allocated_status_platter(final_df)
+                        # dealerwise_platter(final_df)
                         
                     callAgewise_platter()
                     circlewise_platter_24()
