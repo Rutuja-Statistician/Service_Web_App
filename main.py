@@ -3056,6 +3056,39 @@ def fetch_and_format_report():
             except  gspread.WorksheetNotFound:
                 print("⚠️ Detailed_Data sheet not found, skipping")
 
+
+            # ----- All Raw Data -----
+            try:
+                raw_ws = spreadsheet.worksheet("All_Data")
+                raw_data = raw_ws.get_all_values()
+                        
+                if raw_data and len(raw_data) >= 2:
+                    raw_df = pd.DataFrame(raw_data[1:], columns=raw_data[0])
+        
+                    raw_df = raw_df[["circle","status_code","service_id", "customer_name","phone1","company_name","provider_phone1","age_reg_days","age_update_days","call_category24+"]]
+        
+                    raw_df = raw_df[(raw_df["call_category24+"] == "Black Call")]
+        
+                    raw_df = raw_df[raw_df["call_category24+"].isin(["Black Call"])]
+        
+                    raw_df["call_category24+"] = pd.Categorical(
+                        raw_df["call_category24+"],
+                        categories=["Black Call"],
+                        ordered=True
+                    )
+        
+                    raw_df= raw_df.sort_values("call_category24+")
+        
+                    raw_df.to_excel(writer, sheet_name="Black_Calls_Raw_Data", index=False)
+                    print("✅ Raw Data sheet written")
+                else:
+                    print("No raw data found !!")
+        
+            except  gspread.WorksheetNotFound:
+                print("⚠️ All_Data sheet not found, skipping")
+
+            
+
         show_popup("Platter report ready to download!", type="success")
         return output.getvalue()
 
