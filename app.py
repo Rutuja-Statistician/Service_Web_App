@@ -11,13 +11,14 @@ from main import (
     statuswise_platter,
     rancdwc_status_platter,
     pdna_status_platter,
-    ran_cn_due_status_platter,
+    # ran_cn_due_status_platter,
     dealerwise_platter,          
     fetch_and_format_report,
     send_email,
     work_allocated_status_platter,
     callAgewise_platter,
-    upload_norms_data,circlewise_platter_24,
+    upload_norms_data,
+    circlewise_platter_24,
     statuswise_platter_24,
     statuswise_redBlackCall_platter,
     circlewise_redBlackCall_platter
@@ -47,7 +48,7 @@ if page == "upload":
                         statuswise_platter(final_df)
                         rancdwc_status_platter(final_df)
                         pdna_status_platter(final_df)
-                        ran_cn_due_status_platter(final_df)
+                        # ran_cn_due_status_platter(final_df)
                         work_allocated_status_platter(final_df)
                         dealerwise_platter(final_df)
                         
