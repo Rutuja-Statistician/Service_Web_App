@@ -2871,7 +2871,7 @@ def fetch_and_format_report():
             {"sheet": "Daily Circlewise Platter", "title": "All Circlewise Platter And Targets"},
             {"sheet" : "ASP Platter", "title": "ASP wise Platter Report"},
             {"sheet": "Statuswise Platter",        "title": "Statuswise Platter And Targets"},
-            {"sheet": "RAN_C_DWC",              "title": "RAN_C_DWC"},
+            # {"sheet": "RAN_C_DWC",              "title": "RAN_C_DWC"},
             {"sheet": "PDNA",                      "title": "PDNA"},
             # {"sheet": "RAN_CN_DUE",                "title": "RAN_C/D_CN_DUE Calls On The Platter And Targets"},
             {"sheet": "WORK_ALLOCATED","title": "WORK_ALLOCATED Calls On The Platter And Targets"},
@@ -3152,8 +3152,6 @@ def send_email(sender_email, app_password, recipient_email, cc_emails, file_byte
             server.quit()
         except:
             pass
-
-
 
 
 
