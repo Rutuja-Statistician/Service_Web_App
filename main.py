@@ -2873,7 +2873,7 @@ def fetch_and_format_report():
             {"sheet": "Statuswise Platter",        "title": "Statuswise Platter And Targets"},
             {"sheet": "RAN_C_DWC",              "title": "RAN_C_DWC"},
             {"sheet": "PDNA",                      "title": "PDNA"},
-            {"sheet": "RAN_CN_DUE",                "title": "RAN_C/D_CN_DUE Calls On The Platter And Targets"},
+            # {"sheet": "RAN_CN_DUE",                "title": "RAN_C/D_CN_DUE Calls On The Platter And Targets"},
             {"sheet": "WORK_ALLOCATED","title": "WORK_ALLOCATED Calls On The Platter And Targets"},
             {"sheet": "Dealer Platter",            "title": "Dealer Circlewise Platter And Targets"},
             {"sheet": "Circle_Agewise_Report",            "title": "Circle Agewise Platter"},
